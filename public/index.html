@@ -172,6 +172,14 @@ header h1 span { opacity: .4; font-weight: 400; }
   transition: opacity .15s, transform .1s, background .15s, color .15s;
   white-space: nowrap;
 }
+#exportBtn {
+  padding: 0 13px;
+  background: var(--surface2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+#exportBtn:hover:not(:disabled) { background: var(--border); color: var(--text); }
+#exportBtn:disabled { opacity: .35; cursor: not-allowed; }
 #clearBtn {
   padding: 0 13px;
   background: var(--surface2);
@@ -514,6 +522,7 @@ header h1 span { opacity: .4; font-weight: 400; }
     placeholder="プロンプトを入力… （Ctrl+Enter で送信）"></textarea>
   <div class="prompt-btns">
     <button id="webSearchBtn" title="オン/オフで最新情報をWeb検索して回答">🌐 Web検索</button>
+    <button id="exportBtn" onclick="exportMarkdown()" disabled title="結果をMarkdownファイルとして保存">📥 エクスポート</button>
     <button id="clearBtn">クリア</button>
     <button id="sendBtn">送信</button>
   </div>
@@ -764,6 +773,7 @@ function updateStats(id, chars, done) {
   el.innerHTML =
     `<span class="stat">⏱ ${sec}s${done ? '' : '…'}</span>` +
     `<span class="stat">✦ ${chars.toLocaleString()} 文字</span>`;
+  if (done) $('exportBtn').disabled = false;
 }
 
 async function streamModel(id, endpoint, body) {
@@ -876,6 +886,40 @@ async function sendSingle(id) {
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
+   Export results as Markdown
+═══════════════════════════════════════════════════════════════════════════ */
+function exportMarkdown() {
+  const prompt = $('promptInput').value.trim();
+  const models = [
+    { id: 'openai', label: 'ChatGPT (OpenAI)',    statsId: 'statsOpenai' },
+    { id: 'gemini', label: 'Gemini (Google)',      statsId: 'statsGemini' },
+    { id: 'claude', label: 'Claude (Anthropic)',   statsId: 'statsClaude' },
+  ];
+
+  let md = `# AI Comparison Export\n\n`;
+  md += `**Date:** ${new Date().toLocaleString()}\n\n`;
+  md += `## Prompt\n\n${prompt || '(empty)'}\n\n---\n\n`;
+
+  for (const { id, label, statsId } of models) {
+    const text = rawText[id];
+    if (!text) continue;
+    const statsEl = $(statsId);
+    const statsText = statsEl ? statsEl.innerText.replace(/\s+/g, ' ').trim() : '';
+    md += `## ${label}\n`;
+    if (statsText) md += `> ${statsText}\n\n`;
+    md += `${text}\n\n---\n\n`;
+  }
+
+  const blob = new Blob([md], { type: 'text/markdown' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `ai-comparison-${Date.now()}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
    Copy（clipboard API + execCommand フォールバック）
 ═══════════════════════════════════════════════════════════════════════════ */
 async function copyPanel(id) {
@@ -929,6 +973,7 @@ $('clearBtn').addEventListener('click', () => {
     $(statsIds[id]).innerHTML = '';
     rawText[id] = '';
   });
+  $('exportBtn').disabled = true;
 });
 
 $('sendBtn').addEventListener('click', send);
