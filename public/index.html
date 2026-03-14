@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Model Comparison</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+/* ─── Reset ──────────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ─── Variables ──────────────────────────────────────────────────────────── */
+:root {
+  --bg:       #0f1117;
+  --surface:  #1a1d27;
+  --surface2: #22263a;
+  --border:   #2e3350;
+  --text:     #e2e8f0;
+  --muted:    #8892b0;
+  --openai:   #10a37f;
+  --gemini:   #4285f4;
+  --claude:   #d97706;
+  --error:    #f87171;
+  --radius:   8px;
+  --font:     'Inter', system-ui, sans-serif;
+  --header-h: 52px;
+}
+
+/* ─── Root layout: 100dvh を flex column で使い切る ──────────────────────── */
+html { height: 100%; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  height: 100dvh;          /* dynamic viewport height */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;        /* 全体スクロールなし */
+}
+
+/* ─── Header ─────────────────────────────────────────────────────────────── */
+header {
+  height: var(--header-h);
+  min-height: var(--header-h);
+  flex-shrink: 0;
+  padding: 0 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 10;
+}
+header h1 { font-size: 1rem; font-weight: 700; white-space: nowrap; }
+header h1 span { opacity: .4; font-weight: 400; }
+
+/* ─── Settings button ────────────────────────────────────────────────────── */
+#settingsBtn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 6px 13px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: .82rem;
+  white-space: nowrap;
+  transition: background .15s;
+  flex-shrink: 0;
+}
+#settingsBtn:hover { background: var(--border); }
+#settingsBtn.active { background: var(--border); }
+
+/* ─── Settings overlay ───────────────────────────────────────────────────── */
+#settingsDrawer {
+  position: fixed;
+  top: var(--header-h);
+  left: 0; right: 0;
+  z-index: 200;
+  background: var(--surface);
+  border-bottom: 2px solid var(--border);
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height .28s ease;
+}
+#settingsDrawer.open {
+  max-height: 480px;
+  overflow-y: auto;
+}
+.drawer-inner {
+  padding: 18px 20px 20px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+@media (max-width: 768px) { .drawer-inner { grid-template-columns: 1fr; } }
+
+.model-config { display: flex; flex-direction: column; gap: 9px; }
+.model-config > .section-label {
+  font-size: .72rem; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase;
+}
+.label-openai { color: var(--openai); }
+.label-gemini { color: var(--gemini); }
+.label-claude { color: var(--claude); }
+
+.model-config input,
+.model-config select {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 7px 11px;
+  border-radius: var(--radius);
+  font-size: .85rem;
+  width: 100%;
+  outline: none;
+  transition: border-color .15s;
+}
+.model-config input:focus,
+.model-config select:focus { border-color: var(--muted); }
+.model-config input::placeholder { color: var(--muted); }
+.model-config select option, .model-config select optgroup { background: var(--surface2); }
+
+.toggle-row {
+  display: flex; align-items: center; gap: 7px;
+  font-size: .83rem; color: var(--muted);
+  user-select: none; cursor: pointer;
+}
+.toggle-row input[type=checkbox] {
+  accent-color: #6ea8ff; width: 14px; height: 14px; cursor: pointer;
+}
+
+/* ─── Prompt area ────────────────────────────────────────────────────────── */
+#promptArea {
+  flex-shrink: 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+#promptInput {
+  flex: 1;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 9px 13px;
+  border-radius: var(--radius);
+  font-size: .9rem;
+  font-family: var(--font);
+  line-height: 1.5;
+  resize: none;             /* 手動リサイズ無効 */
+  overflow-y: auto;
+  min-height: 40px;
+  max-height: 120px;        /* 最大3行程度 */
+  outline: none;
+  transition: border-color .15s;
+}
+#promptInput:focus { border-color: var(--muted); }
+#promptInput::placeholder { color: var(--muted); }
+
+.prompt-btns { display: flex; gap: 6px; flex-shrink: 0; }
+#clearBtn, #sendBtn, #webSearchBtn {
+  height: 40px;
+  border-radius: var(--radius);
+  font-size: .88rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: none;
+  transition: opacity .15s, transform .1s, background .15s, color .15s;
+  white-space: nowrap;
+}
+#clearBtn {
+  padding: 0 13px;
+  background: var(--surface2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+#clearBtn:hover { background: var(--border); color: var(--text); }
+#sendBtn {
+  padding: 0 20px;
+  background: linear-gradient(135deg, #4f5fff 0%, #7c3aed 100%);
+  color: #fff;
+  min-width: 72px;
+}
+#sendBtn:hover:not(:disabled) { opacity: .85; transform: translateY(-1px); }
+#sendBtn:disabled { opacity: .4; cursor: not-allowed; transform: none; }
+
+/* Web検索トグル */
+#webSearchBtn {
+  padding: 0 13px;
+  background: var(--surface2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  font-size: .82rem;
+}
+#webSearchBtn:hover { background: var(--border); color: var(--text); }
+#webSearchBtn.active {
+  background: rgba(34, 197, 150, .15);
+  border-color: #22c596;
+  color: #22c596;
+}
+
+/* パネル stats の検索中表示 */
+.info-searching {
+  color: #22c596;
+  display: flex; align-items: center; gap: 4px;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* ─── Panels container ───────────────────────────────────────────────────── */
+#panels {
+  flex: 1;                          /* 残り高さをすべて占有 */
+  min-height: 0;                    /* flex child が縮めるように */
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: 1fr;          /* ★ 行が親の高さを満たす */
+  overflow: hidden;
+}
+@media (max-width: 768px) {
+  #panels {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    overflow-y: auto;
+  }
+  .panel { min-height: 60vh; }
+}
+
+/* ─── Single panel ───────────────────────────────────────────────────────── */
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;                    /* grid child 縮小を許可 */
+  min-width: 0;                     /* 横はみ出し防止 */
+  border-right: 1px solid var(--border);
+  overflow: hidden;
+}
+.panel:last-child { border-right: none; }
+
+.panel-header {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+}
+.panel-title {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 700; font-size: .88rem;
+  min-width: 0;
+}
+.panel-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.model-badge {
+  font-size: .7rem; color: var(--muted); font-weight: 400;
+  background: var(--surface2); padding: 2px 7px;
+  border-radius: 20px; border: 1px solid var(--border);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 140px; min-width: 0;
+}
+
+.panel-actions { flex-shrink: 0; display: flex; gap: 5px; }
+.panel-actions button {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: .72rem;
+  cursor: pointer;
+  transition: background .15s, color .15s;
+  white-space: nowrap;
+}
+.panel-actions button:hover:not(:disabled) { background: var(--border); color: var(--text); }
+.panel-actions button:disabled { opacity: .35; cursor: not-allowed; }
+
+/* 個別送信ボタン */
+.btn-send-single {
+  background: rgba(79,95,255,.15) !important;
+  border-color: rgba(79,95,255,.4) !important;
+  color: #8da4ff !important;
+  font-weight: 600;
+}
+.btn-send-single:hover:not(:disabled) {
+  background: rgba(79,95,255,.28) !important;
+  border-color: #8da4ff !important;
+  color: #c0ccff !important;
+}
+.btn-send-single.loading {
+  background: rgba(34,197,150,.12) !important;
+  border-color: #22c596 !important;
+  color: #22c596 !important;
+  animation: pulse 1s ease-in-out infinite;
+}
+
+/* コピー完了フラッシュ */
+.btn-copy.copied {
+  background: rgba(34,197,150,.15) !important;
+  border-color: #22c596 !important;
+  color: #22c596 !important;
+}
+
+.panel-stats {
+  flex-shrink: 0;
+  padding: 4px 14px;
+  font-size: .7rem; color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  display: flex; gap: 12px; align-items: center;
+  min-height: 24px;
+  background: var(--bg);
+}
+.stat { display: flex; align-items: center; gap: 3px; }
+
+/* ─── Panel body: ★ flex:1 + overflow-y:auto でスクロール ─────────────────── */
+.panel-body {
+  flex: 1;
+  min-height: 0;           /* ★ flex child に必須 */
+  overflow-y: auto;        /* ★ 縦スクロールバー */
+  overflow-x: hidden;
+  padding: 16px;
+  font-size: .88rem;
+  line-height: 1.75;
+  word-break: break-word;
+}
+/* スクロールバーデザイン */
+.panel-body::-webkit-scrollbar { width: 5px; }
+.panel-body::-webkit-scrollbar-track { background: var(--bg); }
+.panel-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+.panel-body::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+/* ─── Markdown styles ────────────────────────────────────────────────────── */
+.panel-body h1, .panel-body h2, .panel-body h3 {
+  margin: 1em 0 .45em; font-weight: 700; line-height: 1.3;
+}
+.panel-body h1 { font-size: 1.25em; }
+.panel-body h2 { font-size: 1.1em; }
+.panel-body h3 { font-size: 1em; color: var(--muted); }
+.panel-body p { margin: .5em 0; }
+.panel-body ul, .panel-body ol { padding-left: 1.4em; margin: .4em 0; }
+.panel-body li { margin: .2em 0; }
+.panel-body code {
+  background: var(--surface2); border: 1px solid var(--border);
+  padding: 1px 5px; border-radius: 4px;
+  font-family: 'Fira Code', ui-monospace, monospace; font-size: .83em;
+}
+.panel-body pre {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px; overflow-x: auto; margin: .7em 0;
+}
+.panel-body pre code { background: none; border: none; padding: 0; }
+.panel-body blockquote {
+  border-left: 3px solid var(--border); padding-left: 10px;
+  color: var(--muted); margin: .5em 0;
+}
+.panel-body a { color: #6ea8ff; text-decoration: none; }
+.panel-body a:hover { text-decoration: underline; }
+.panel-body table { border-collapse: collapse; width: 100%; margin: .7em 0; font-size: .85em; }
+.panel-body th, .panel-body td {
+  border: 1px solid var(--border); padding: 5px 9px; text-align: left;
+}
+.panel-body th { background: var(--surface2); font-weight: 600; }
+.panel-body hr { border: none; border-top: 1px solid var(--border); margin: .8em 0; }
+
+/* ─── State styles ───────────────────────────────────────────────────────── */
+.placeholder {
+  color: var(--muted); font-style: italic; font-size: .85rem;
+}
+.loading-dots { color: var(--muted); font-style: italic; }
+.loading-dots::after {
+  content: '.';
+  animation: dots 1.2s steps(3, end) infinite;
+}
+@keyframes dots {
+  0%   { content: '.'; }
+  33%  { content: '..'; }
+  66%  { content: '...'; }
+  100% { content: ''; }
+}
+.error-msg {
+  color: var(--error);
+  background: rgba(248,113,113,.07);
+  border: 1px solid rgba(248,113,113,.22);
+  padding: 10px 13px; border-radius: var(--radius); font-size: .85rem;
+  line-height: 1.5;
+}
+.cursor {
+  display: inline-block; width: 2px; height: 1em;
+  background: var(--text); vertical-align: text-bottom;
+  animation: blink .7s step-end infinite; margin-left: 1px;
+}
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+.disabled-overlay {
+  color: var(--muted); font-style: italic; font-size: .85rem;
+  display: flex; align-items: center; justify-content: center; height: 100%;
+}
+
+/* ─── Toast ──────────────────────────────────────────────────────────────── */
+#toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: var(--surface2); border: 1px solid var(--border);
+  color: var(--text); padding: 8px 18px; border-radius: var(--radius);
+  font-size: .83rem; opacity: 0; transition: opacity .2s;
+  pointer-events: none; z-index: 9999; white-space: nowrap;
+}
+#toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────────────────── -->
+<header>
+  <h1>AI Model Comparison <span>/ 同時比較</span></h1>
+  <button id="settingsBtn" aria-expanded="false">⚙ 設定</button>
+</header>
+
+<!-- ── Settings overlay ────────────────────────────────────────────────────── -->
+<div id="settingsDrawer" role="dialog" aria-label="設定">
+  <div class="drawer-inner">
+
+    <!-- OpenAI / ChatGPT -->
+    <div class="model-config">
+      <span class="section-label label-openai">ChatGPT (OpenAI)</span>
+      <input id="openaiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
+      <select id="openaiModel">
+        <optgroup label="── GPT-5 系（最新）">
+          <option value="gpt-5.4" selected>gpt-5.4（最新・推奨）</option>
+          <option value="gpt-5.4-pro">gpt-5.4-pro</option>
+        </optgroup>
+        <optgroup label="── GPT-4.1 系">
+          <option value="gpt-4.1">gpt-4.1</option>
+          <option value="gpt-4.1-mini">gpt-4.1-mini</option>
+          <option value="gpt-4.1-nano">gpt-4.1-nano</option>
+        </optgroup>
+        <optgroup label="── o 推論系">
+          <option value="o3">o3</option>
+          <option value="o3-pro">o3-pro</option>
+          <option value="o4-mini">o4-mini</option>
+          <option value="o3-mini">o3-mini</option>
+        </optgroup>
+        <optgroup label="── GPT-4o 系">
+          <option value="gpt-4o">gpt-4o</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+        </optgroup>
+      </select>
+      <label class="toggle-row">
+        <input type="checkbox" id="openaiEnabled" checked> 有効
+      </label>
+    </div>
+
+    <!-- Gemini -->
+    <div class="model-config">
+      <span class="section-label label-gemini">Gemini (Google)</span>
+      <input id="geminiKey" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <select id="geminiModel">
+        <optgroup label="── Gemini 3.1 系（最新）">
+          <option value="gemini-3.1-pro-preview" selected>gemini-3.1-pro-preview（最新・推奨）</option>
+          <option value="gemini-3.1-flash-lite-preview">gemini-3.1-flash-lite-preview</option>
+          <option value="gemini-3-flash-preview">gemini-3-flash-preview</option>
+        </optgroup>
+        <optgroup label="── Gemini 2.5 系">
+          <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+          <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
+        </optgroup>
+        <optgroup label="── Gemini 2.0 系">
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          <option value="gemini-2.0-flash-lite">gemini-2.0-flash-lite</option>
+        </optgroup>
+        <optgroup label="── Gemini 1.5 系">
+          <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+          <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+        </optgroup>
+      </select>
+      <label class="toggle-row">
+        <input type="checkbox" id="geminiEnabled" checked> 有効
+      </label>
+    </div>
+
+    <!-- Claude -->
+    <div class="model-config">
+      <span class="section-label label-claude">Claude (Anthropic)</span>
+      <input id="claudeKey" type="password" placeholder="sk-ant-…" autocomplete="off" spellcheck="false">
+      <select id="claudeModel">
+        <optgroup label="── Claude 4.6 系（最新）">
+          <option value="claude-opus-4-6" selected>claude-opus-4-6（最新・推奨）</option>
+          <option value="claude-sonnet-4-6">claude-sonnet-4-6</option>
+        </optgroup>
+        <optgroup label="── Claude 4.5 系">
+          <option value="claude-opus-4-5-20251101">claude-opus-4-5</option>
+          <option value="claude-sonnet-4-5-20250929">claude-sonnet-4-5</option>
+          <option value="claude-haiku-4-5-20251001">claude-haiku-4-5</option>
+        </optgroup>
+        <optgroup label="── Claude 3.x 系">
+          <option value="claude-3-7-sonnet-20250219">claude-3.7-sonnet</option>
+          <option value="claude-3-5-sonnet-20241022">claude-3.5-sonnet</option>
+        </optgroup>
+      </select>
+      <label class="toggle-row">
+        <input type="checkbox" id="claudeEnabled" checked> 有効
+      </label>
+    </div>
+
+  </div>
+</div>
+
+<!-- ── Prompt area ──────────────────────────────────────────────────────────── -->
+<div id="promptArea">
+  <textarea id="promptInput" rows="1"
+    placeholder="プロンプトを入力… （Ctrl+Enter で送信）"></textarea>
+  <div class="prompt-btns">
+    <button id="webSearchBtn" title="オン/オフで最新情報をWeb検索して回答">🌐 Web検索</button>
+    <button id="clearBtn">クリア</button>
+    <button id="sendBtn">送信</button>
+  </div>
+</div>
+
+<!-- ── Result panels ────────────────────────────────────────────────────────── -->
+<div id="panels">
+
+  <!-- ChatGPT -->
+  <div class="panel" id="panelOpenai">
+    <div class="panel-header">
+      <div class="panel-title">
+        <div class="panel-dot" style="background:var(--openai)"></div>
+        ChatGPT
+        <span class="model-badge" id="badgeOpenai">gpt-5.4</span>
+      </div>
+      <div class="panel-actions">
+        <button class="btn-send-single" id="singleSendOpenai" onclick="sendSingle('openai')" title="このモデルだけ送信">▶ 送信</button>
+        <button class="btn-copy" id="copyBtnOpenai" onclick="copyPanel('openai')">コピー</button>
+      </div>
+    </div>
+    <div class="panel-stats" id="statsOpenai"></div>
+    <div class="panel-body" id="bodyOpenai">
+      <span class="placeholder">送信ボタンを押すと、ここに回答が表示されます。</span>
+    </div>
+  </div>
+
+  <!-- Gemini -->
+  <div class="panel" id="panelGemini">
+    <div class="panel-header">
+      <div class="panel-title">
+        <div class="panel-dot" style="background:var(--gemini)"></div>
+        Gemini
+        <span class="model-badge" id="badgeGemini">gemini-3.1-pro-preview</span>
+      </div>
+      <div class="panel-actions">
+        <button class="btn-send-single" id="singleSendGemini" onclick="sendSingle('gemini')" title="このモデルだけ送信">▶ 送信</button>
+        <button class="btn-copy" id="copyBtnGemini" onclick="copyPanel('gemini')">コピー</button>
+      </div>
+    </div>
+    <div class="panel-stats" id="statsGemini"></div>
+    <div class="panel-body" id="bodyGemini">
+      <span class="placeholder">送信ボタンを押すと、ここに回答が表示されます。</span>
+    </div>
+  </div>
+
+  <!-- Claude -->
+  <div class="panel" id="panelClaude">
+    <div class="panel-header">
+      <div class="panel-title">
+        <div class="panel-dot" style="background:var(--claude)"></div>
+        Claude
+        <span class="model-badge" id="badgeClaude">claude-opus-4-6</span>
+      </div>
+      <div class="panel-actions">
+        <button class="btn-send-single" id="singleSendClaude" onclick="sendSingle('claude')" title="このモデルだけ送信">▶ 送信</button>
+        <button class="btn-copy" id="copyBtnClaude" onclick="copyPanel('claude')">コピー</button>
+      </div>
+    </div>
+    <div class="panel-stats" id="statsClaude"></div>
+    <div class="panel-body" id="bodyClaude">
+      <span class="placeholder">送信ボタンを押すと、ここに回答が表示されます。</span>
+    </div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+/* ══════════════════════════════════════════════════════════════════════════
+   Settings: save / load / badges
+   ・localStorage  → ブラウザキャッシュ（高速）
+   ・/api/config   → サーバー側 config.json（ブラウザリセット後も永続）
+═══════════════════════════════════════════════════════════════════════════ */
+const STORAGE_KEY = 'aicomp_v2';
+
+function collectSettings() {
+  return {
+    openaiKey:     $('openaiKey').value,
+    geminiKey:     $('geminiKey').value,
+    claudeKey:     $('claudeKey').value,
+    openaiModel:   $('openaiModel').value,
+    geminiModel:   $('geminiModel').value,
+    claudeModel:   $('claudeModel').value,
+    openaiEnabled: $('openaiEnabled').checked,
+    geminiEnabled: $('geminiEnabled').checked,
+    claudeEnabled: $('claudeEnabled').checked,
+  };
+}
+
+// localStorage + サーバーファイル 両方に保存
+let saveTimer;
+function saveSettings() {
+  const s = collectSettings();
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+  // サーバーへの保存はデバウンス（500ms）して連打を防ぐ
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(s),
+    }).catch(() => {}); // エラーは無視（localStorageが主）
+  }, 500);
+}
+
+// 設定を DOM に反映するユーティリティ
+function applySettings(s) {
+  if (!s) return;
+  if (s.openaiKey)  $('openaiKey').value  = s.openaiKey;
+  if (s.geminiKey)  $('geminiKey').value  = s.geminiKey;
+  if (s.claudeKey)  $('claudeKey').value  = s.claudeKey;
+  setModelIfExists('openaiModel', s.openaiModel);
+  setModelIfExists('geminiModel', s.geminiModel);
+  setModelIfExists('claudeModel', s.claudeModel);
+  if (s.openaiEnabled !== undefined) $('openaiEnabled').checked = s.openaiEnabled;
+  if (s.geminiEnabled !== undefined) $('geminiEnabled').checked = s.geminiEnabled;
+  if (s.claudeEnabled !== undefined) $('claudeEnabled').checked = s.claudeEnabled;
+  updateBadges();
+}
+
+// 選択肢に存在するモデルIDのみ反映、存在しなければ selected 属性のデフォルトを維持
+function setModelIfExists(selectId, val) {
+  if (!val) return;
+  const sel = $(selectId);
+  const exists = Array.from(sel.options).some(o => o.value === val);
+  if (exists) sel.value = val;
+}
+
+// 起動時の設定読み込み：サーバーファイル優先 → localStorage フォールバック
+async function loadSettings() {
+  let serverCfg = null;
+  try {
+    const res = await fetch('/api/config');
+    if (res.ok) {
+      const j = await res.json();
+      if (j && (j.openaiKey || j.geminiKey || j.claudeKey)) serverCfg = j;
+    }
+  } catch (_) {}
+
+  // サーバーに保存されていればそちらを優先、なければ localStorage
+  const localRaw = localStorage.getItem(STORAGE_KEY);
+  const localCfg = localRaw ? JSON.parse(localRaw) : null;
+
+  const cfg = serverCfg || localCfg || {};
+  applySettings(cfg);
+
+  // サーバーに保存がなく localStorage にあれば、サーバーにも同期
+  if (!serverCfg && localCfg) saveSettings();
+}
+
+function updateBadges() {
+  $('badgeOpenai').textContent = $('openaiModel').value;
+  $('badgeGemini').textContent = $('geminiModel').value;
+  $('badgeClaude').textContent = $('claudeModel').value;
+}
+
+// パスワード入力：タイプ中も即保存
+document.querySelectorAll('#settingsDrawer input[type=password]')
+  .forEach(el => el.addEventListener('input', saveSettings));
+// セレクト・チェックボックス
+document.querySelectorAll('#settingsDrawer select, #settingsDrawer input[type=checkbox]')
+  .forEach(el => el.addEventListener('change', () => { saveSettings(); updateBadges(); }));
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Settings drawer toggle
+═══════════════════════════════════════════════════════════════════════════ */
+$('settingsBtn').addEventListener('click', () => {
+  saveSettings();
+  const open = $('settingsDrawer').classList.toggle('open');
+  $('settingsBtn').setAttribute('aria-expanded', open);
+  $('settingsBtn').classList.toggle('active', open);
+});
+
+// 設定外クリックで閉じる
+document.addEventListener('click', e => {
+  if (!$('settingsDrawer').contains(e.target) && e.target !== $('settingsBtn')) {
+    $('settingsDrawer').classList.remove('open');
+    $('settingsBtn').setAttribute('aria-expanded', false);
+    $('settingsBtn').classList.remove('active');
+  }
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Textarea auto-resize
+═══════════════════════════════════════════════════════════════════════════ */
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+$('promptInput').addEventListener('input', () => autoResize($('promptInput')));
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Web検索トグル
+═══════════════════════════════════════════════════════════════════════════ */
+let webSearchEnabled = false;
+$('webSearchBtn').addEventListener('click', () => {
+  webSearchEnabled = !webSearchEnabled;
+  $('webSearchBtn').classList.toggle('active', webSearchEnabled);
+  $('webSearchBtn').textContent = webSearchEnabled ? '🌐 Web検索 ON' : '🌐 Web検索';
+});
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Streaming  ─  per-panel ローディング管理
+═══════════════════════════════════════════════════════════════════════════ */
+marked.setOptions({ breaks: true, gfm: true });
+
+const rawText  = { openai: '', gemini: '', claude: '' };
+const timers   = {};
+const isLoading = { openai: false, gemini: false, claude: false };
+
+const statsIds   = { openai: 'statsOpenai',    gemini: 'statsGemini',    claude: 'statsClaude'    };
+const singleBtns = { openai: 'singleSendOpenai', gemini: 'singleSendGemini', claude: 'singleSendClaude' };
+const endpointMap = { openai: '/api/openai', gemini: '/api/gemini', claude: '/api/claude' };
+const keyIds      = { openai: 'openaiKey',   gemini: 'geminiKey',   claude: 'claudeKey'   };
+const modelIds    = { openai: 'openaiModel', gemini: 'geminiModel', claude: 'claudeModel' };
+const enabledIds  = { openai: 'openaiEnabled', gemini: 'geminiEnabled', claude: 'claudeEnabled' };
+
+function cap(s) { return s[0].toUpperCase() + s.slice(1); }
+
+// グローバル送信ボタンの状態をローディング状況に合わせて更新
+function syncGlobalSendBtn() {
+  $('sendBtn').disabled = Object.values(isLoading).some(v => v);
+}
+
+function setLoadingState(id, loading) {
+  isLoading[id] = loading;
+  const btn = $(singleBtns[id]);
+  if (btn) {
+    btn.disabled = loading;
+    btn.classList.toggle('loading', loading);
+    btn.textContent = loading ? '⏳ 生成中' : '▶ 送信';
+  }
+  syncGlobalSendBtn();
+}
+
+function renderPanel(id, text, streaming) {
+  const el = $('body' + cap(id));
+  if (!text) return;
+  el.innerHTML = marked.parse(text) + (streaming ? '<span class="cursor"></span>' : '');
+}
+
+function updateStats(id, chars, done) {
+  const el = $(statsIds[id]);
+  if (!el) return;
+  const sec = ((Date.now() - timers[id]) / 1000).toFixed(1);
+  el.innerHTML =
+    `<span class="stat">⏱ ${sec}s${done ? '' : '…'}</span>` +
+    `<span class="stat">✦ ${chars.toLocaleString()} 文字</span>`;
+}
+
+async function streamModel(id, endpoint, body) {
+  const bodyEl = $('body' + cap(id));
+  bodyEl.innerHTML = '<span class="loading-dots">生成中</span>';
+  $(statsIds[id]).innerHTML = '';
+  rawText[id] = '';
+  timers[id]  = Date.now();
+  setLoadingState(id, true);
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const reader = res.body.getReader();
+    const dec    = new TextDecoder();
+    let buf = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed.error) {
+            bodyEl.innerHTML = `<div class="error-msg">⚠ エラー: ${esc(parsed.error)}</div>`;
+            return;
+          }
+          if ('info' in parsed) showInfoBadge(id, parsed.info);
+          if (parsed.content) {
+            rawText[id] += parsed.content;
+            renderPanel(id, rawText[id], true);
+            updateStats(id, rawText[id].length, false);
+            if (bodyEl.scrollHeight - bodyEl.scrollTop - bodyEl.clientHeight < 140)
+              bodyEl.scrollTop = bodyEl.scrollHeight;
+          }
+        } catch (_) {}
+      }
+    }
+
+    renderPanel(id, rawText[id], false);
+    updateStats(id, rawText[id].length, true);
+
+  } catch (e) {
+    bodyEl.innerHTML = `<div class="error-msg">⚠ ネットワークエラー: ${esc(e.message)}</div>`;
+  } finally {
+    setLoadingState(id, false);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Send（全モデル同時送信）
+═══════════════════════════════════════════════════════════════════════════ */
+async function send() {
+  const prompt = $('promptInput').value.trim();
+  if (!prompt) return;
+
+  const tasks = [];
+  for (const id of ['openai', 'gemini', 'claude']) {
+    const on  = $(enabledIds[id]).checked;
+    const key = $(keyIds[id]).value.trim();
+    if (on) {
+      if (!key) {
+        showToast(`⚙ 設定から ${cap(id)} API キーを入力してください`);
+        $('settingsDrawer').classList.add('open');
+        return;
+      }
+      tasks.push([id, endpointMap[id], { prompt, apiKey: key, model: $(modelIds[id]).value, webSearch: webSearchEnabled }]);
+    } else {
+      $('body' + cap(id)).innerHTML = '<div class="disabled-overlay">— 無効 —</div>';
+      $(statsIds[id]).innerHTML = '';
+    }
+  }
+
+  if (!tasks.length) { showToast('少なくとも1つのモデルを有効にしてください'); return; }
+  tasks.forEach(([id, ep, body]) => streamModel(id, ep, body));
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   sendSingle（各パネルの個別送信）
+═══════════════════════════════════════════════════════════════════════════ */
+async function sendSingle(id) {
+  const prompt = $('promptInput').value.trim();
+  if (!prompt) { showToast('プロンプトを入力してください'); return; }
+  if (isLoading[id]) return;
+
+  const key = $(keyIds[id]).value.trim();
+  if (!key) {
+    showToast(`⚙ 設定から ${cap(id)} API キーを入力してください`);
+    $('settingsDrawer').classList.add('open');
+    return;
+  }
+
+  streamModel(id, endpointMap[id], {
+    prompt,
+    apiKey: key,
+    model:  $(modelIds[id]).value,
+    webSearch: webSearchEnabled,
+  });
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Copy（clipboard API + execCommand フォールバック）
+═══════════════════════════════════════════════════════════════════════════ */
+async function copyPanel(id) {
+  const text = rawText[id];
+  if (!text) { showToast('コピーするテキストがありません'); return; }
+
+  let success = false;
+
+  // 方法①: Clipboard API（モダンブラウザ）
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      success = true;
+    } catch (_) {}
+  }
+
+  // 方法②: execCommand フォールバック
+  if (!success) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    try {
+      success = document.execCommand('copy');
+    } catch (_) {}
+    document.body.removeChild(ta);
+  }
+
+  if (success) {
+    showToast('✓ コピーしました');
+    // ボタンに一時フィードバック
+    const btn = $('copyBtn' + cap(id));
+    if (btn) {
+      btn.textContent = '✓ コピー済';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'コピー'; btn.classList.remove('copied'); }, 1800);
+    }
+  } else {
+    showToast('コピーに失敗しました（手動でテキスト選択をお試しください）');
+  }
+}
+
+$('clearBtn').addEventListener('click', () => {
+  $('promptInput').value = '';
+  autoResize($('promptInput'));
+  ['openai','gemini','claude'].forEach(id => {
+    $('body' + cap(id)).innerHTML =
+      '<span class="placeholder">送信ボタンを押すと、ここに回答が表示されます。</span>';
+    $(statsIds[id]).innerHTML = '';
+    rawText[id] = '';
+  });
+});
+
+$('sendBtn').addEventListener('click', send);
+
+$('promptInput').addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    if (!$('sendBtn').disabled) send();
+  }
+});
+
+let toastTimer;
+function showToast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// Web検索中バッジを stats 欄に表示／クリア
+function showInfoBadge(id, msg) {
+  const el = $(statsIds[id]);
+  if (!el) return;
+  if (msg) {
+    // 既存の stat を残しつつ先頭に追加
+    const existing = el.innerHTML;
+    el.innerHTML = `<span class="info-searching">${esc(msg)}</span>${existing ? ' ' + existing : ''}`;
+  } else {
+    // null → 検索完了、info バッジだけ除去
+    el.querySelectorAll('.info-searching').forEach(e => e.remove());
+  }
+}
+
+function $(id) { return document.getElementById(id); }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Init
+═══════════════════════════════════════════════════════════════════════════ */
+(async () => {
+  await loadSettings();
+  // APIキー未設定なら設定を自動展開
+  const k = $('openaiKey').value || $('geminiKey').value || $('claudeKey').value;
+  if (!k) {
+    $('settingsDrawer').classList.add('open');
+    $('settingsBtn').setAttribute('aria-expanded', true);
+    $('settingsBtn').classList.add('active');
+  }
+})();
+</script>
+</body>
+</html>

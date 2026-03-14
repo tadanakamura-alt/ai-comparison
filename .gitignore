@@ -1,0 +1,17 @@
+# APIキー・設定ファイル（絶対にアップロードしない）
+config.json
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# ログ
+*.log
+/tmp/
+
+# Claude Code
+.claude/
